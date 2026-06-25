@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家庭圖書借閱紀錄</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen pb-12">
+
+    <header class="bg-indigo-600 text-white py-4 px-4 shadow-md sticky top-0 z-10 text-center">
+        <h1 class="text-xl font-bold tracking-wide">📚 家庭圖書借閱紀錄</h1>
+    </header>
+
+    <main class="max-w-md mx-auto px-4 mt-6 space-y-6">
+
+        <section class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+            <h2 class="text-lg font-bold mb-4 text-indigo-900 flex items-center gap-2">✍️ 新增借閱紀錄</h2>
+            <form id="bookForm" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1">書名 <span class="text-red-500">*</span></label>
+                    <input type="text" id="title" required placeholder="請輸入書名" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1">作者</label>
+                    <input type="text" id="author" placeholder="請輸入作者" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-600 mb-1">出版社</label>
+                        <input type="text" id="publisher" placeholder="出版社" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-600 mb-1">頁數</label>
+                        <input type="number" id="pages" min="0" placeholder="頁數" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 pt-2">
+                    <button type="button" id="btnIsRead" data-status="false" class="py-3 px-4 rounded-xl border-2 border-slate-200 font-medium text-center transition-all bg-slate-50 text-slate-600">
+                        📖 未看完
+                    </button>
+                    <button type="button" id="btnIsRegistered" data-status="false" class="py-3 px-4 rounded-xl border-2 border-slate-200 font-medium text-center transition-all bg-slate-50 text-slate-600">
+                        📌 未登記
+                    </button>
+                </div>
+
+                <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3.5 rounded-xl shadow-md hover:bg-indigo-700 active:scale-[0.98] transition-all text-lg mt-2">
+                    💾 儲存紀錄
+                </button>
+            </form>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-bold mb-3 text-indigo-900 flex items-center gap-2">📋 最近借閱清單</h2>
+            <div id="bookList" class="space-y-3">
+                <p class="text-center text-slate-400 py-6">載入中...</p>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // === ⚠️ 請在此處填入你的 Supabase 連線資訊 ⚠️ ===
+        const SUPABASE_URL = "您的_SUPABASE_URL";
+        const SUPABASE_ANON_KEY = "您的_SUPABASE_ANON_KEY";
+
+        // 初始化 Supabase 客戶端
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // DOM 元素選取
+        const bookForm = document.getElementById('bookForm');
+        const btnIsRead = document.getElementById('btnIsRead');
+        const btnIsRegistered = document.getElementById('btnIsRegistered');
+        const bookList = document.getElementById('bookList');
+
+        // 表單內部的狀態變數
+        let currentIsRead = false;
+        let currentIsRegistered = false;
+
+        // 初始化表單按鈕狀態切換
+        btnIsRead.addEventListener('click', () => {
+            currentIsRead = !currentIsRead;
+            updateFormButton(btnIsRead, currentIsRead, '📖 已看完', '📖 未看完', 'bg-emerald-50', 'text-emerald-600', 'border-emerald-400');
+        });
+
+        btnIsRegistered.addEventListener('click', () => {
+            currentIsRegistered = !currentIsRegistered;
+            updateFormButton(btnIsRegistered, currentIsRegistered, '📌 已登記', '📌 未登記', 'bg-amber-50', 'text-amber-600', 'border-amber-400');
+        });
+
+        function updateFormButton(btn, state, activeText, inactiveText, bgClass, textClass, borderClass) {
+            if (state) {
+                btn.innerText = activeText;
+                btn.classList.remove('bg-slate-50', 'text-slate-600', 'border-slate-200');
+                btn.classList.add(bgClass, textClass, borderClass);
+            } else {
+                btn.innerText = inactiveText;
+                btn.classList.remove(bgClass, textClass, borderClass);
+                btn.classList.add('bg-slate-50', 'text-slate-600', 'border-slate-200');
+            }
+        }
+
+        // 載入書籍清單（時間倒序）
+        async function loadBooks() {
+            const { data, error } = await supabase
+                .from('books')
+                .select('*')
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                console.error('讀取資料失敗:', error);
+                bookList.innerHTML = `<p class="text-center text-red-500 py-4">讀取失敗，請檢查 Supabase 設定。</p>`;
+                return;
+            }
+
+            if (data.length === 0) {
+                bookList.innerHTML = `<p class="text-center text-slate-400 py-6">目前沒有紀錄，快來新增一本吧！</p>`;
+                return;
+            }
+
+            bookList.innerHTML = data.map(book => {
+                const readBadge = book.is_read 
+                    ? `<button onclick="toggleStatus(${book.id}, 'is_read', false)" class="px-3 py-1.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-700 border border-emerald-300">📖 已看完</button>`
+                    : `<button onclick="toggleStatus(${book.id}, 'is_read', true)" class="px-3 py-1.5 text-xs font-bold rounded-full bg-slate-100 text-slate-500 border border-slate-200">📖 未看完</button>`;
+                
+                const regBadge = book.is_registered
+                    ? `<button onclick="toggleStatus(${book.id}, 'is_registered', false)" class="px-3 py-1.5 text-xs font-bold rounded-full bg-amber-100 text-amber-700 border border-amber-300">📌 已登記</button>`
+                    : `<button onclick="toggleStatus(${book.id}, 'is_registered', true)" class="px-3 py-1.5 text-xs font-bold rounded-full bg-slate-100 text-slate-500 border border-slate-200">📌 未登記</button>`;
+
+                return `
+                    <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col justify-between gap-3">
+                        <div>
+                            <h3 class="font-bold text-slate-900 text-base leading-snug">${book.title}</h3>
+                            <p class="text-xs text-slate-500 mt-1">
+                                ${book.author ? `作者: ${book.author}` : ''} 
+                                ${book.publisher ? ` | 出版: ${book.publisher}` : ''} 
+                                ${book.pages ? ` | ${book.pages}頁` : ''}
+                            </p>
+                        </div>
+                        <div class="flex gap-2 justify-end border-t border-slate-50 pt-2">
+                            ${readBadge}
+                            ${regBadge}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 點擊清單中的標籤即時切換狀態
+        async function toggleStatus(id, field, currentVal) {
+            const updateData = {};
+            updateData[field] = currentVal;
+
+            const { error } = await supabase
+                .from('books')
+                .update(updateData)
+                .eq('id', id);
+
+            if (error) {
+                alert('更新狀態失敗！');
+                console.error(error);
+            } else {
+                loadBooks(); // 重新整理清單
+            }
+        }
+
+        // 提交表單送出新紀錄
+        bookForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const title = document.getElementById('title').value;
+            const author = document.getElementById('author').value || null;
+            const publisher = document.getElementById('publisher').value || null;
+            const pages = parseInt(document.getElementById('pages').value) || 0;
+
+            const { error } = await supabase
+                .from('books')
+                .insert([{
+                    title,
+                    author,
+                    publisher,
+                    pages,
+                    is_read: currentIsRead,
+                    is_registered: currentIsRegistered
+                }]);
+
+            if (error) {
+                alert('儲存失敗，請再試一次！');
+                console.error(error);
+            } else {
+                // 儲存成功後自動清空所有欄位與回復預設狀態
+                bookForm.reset();
+                currentIsRead = false;
+                currentIsRegistered = false;
+                updateFormButton(btnIsRead, false, '📖 已看完', '📖 未看完', 'bg-emerald-50', 'text-emerald-600', 'border-emerald-400');
+                updateFormButton(btnIsRegistered, false, '📌 已登記', '📌 未登記', 'bg-amber-50', 'text-amber-600', 'border-amber-400');
+                
+                // 重新載入最新清單
+                loadBooks();
+            }
+        });
+
+        // 網頁開啟時首次載入資料
+        loadBooks();
+    </script>
+</body>
+</html>
